@@ -57,13 +57,13 @@ fun AuthScreen(model: AppModel) {
         val field = Modifier.fillMaxWidth().widthIn(max = 480.dp)
         OutlinedTextField(
             email, { email = it }, field, label = { Text("E-mail") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Email, ImeAction.Next),
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         )
         OutlinedTextField(
             password, { password = it }, field, label = { Text("Senha") }, singleLine = true,
             supportingText = if (creating) ({ Text("Pelo menos ${Rules.MIN_PASSWORD} caracteres") }) else null,
             visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password),
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
         )
         if (creating) {
             OutlinedTextField(

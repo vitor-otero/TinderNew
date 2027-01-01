@@ -16,7 +16,6 @@ import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import kotlin.time.Duration.Companion.seconds
 
 /** Falha com mensagem pronta para mostrar na tela. */
 open class ApiFailure(override val message: String) : Exception(message)
@@ -31,7 +30,7 @@ class Api(serverUrl: String) {
     private val http = HttpClient {
         install(ContentNegotiation) { json(json) }
         install(WebSockets) {
-            pingInterval = 20.seconds
+            pingIntervalMillis = 20_000
             contentConverter = KotlinxWebsocketSerializationConverter(json)
         }
         install(HttpTimeout) {
