@@ -64,18 +64,18 @@ fun DiscoverScreen(model: AppModel) {
                 model.deckLoading -> Centered { CircularProgressIndicator() }
                 else -> Centered {
                     Icon(Icons.Filled.TravelExplore, null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
-                    Message("Você viu todo mundo por aqui", "Aumente a distância ou a faixa de idade no seu perfil, ou volte mais tarde.")
-                    Button(onClick = model::loadDeck) { Text("Procurar de novo") }
+                    Message(t.seenAllTitle, t.seenAllText)
+                    Button(onClick = model::loadDeck) { Text(t.searchAgain) }
                 }
             }
         }
         Row(
             Modifier.padding(top = 12.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
         ) {
-            RoundAction(Icons.AutoMirrored.Filled.Undo, "Desfazer", MaterialTheme.colorScheme.secondary, 48, !model.busy, model::undo)
-            RoundAction(Icons.Filled.Close, "Passar", No, 64, top != null) { top?.let { model.swipe(it, SwipeAction.PASS) } }
-            RoundAction(Icons.Filled.Favorite, "Curtir", Yes, 64, top != null) { top?.let { model.swipe(it, SwipeAction.LIKE) } }
-            RoundAction(Icons.Filled.Info, "Ver perfil", MaterialTheme.colorScheme.primary, 48, top != null) {
+            RoundAction(Icons.AutoMirrored.Filled.Undo, t.undo, MaterialTheme.colorScheme.secondary, 48, !model.busy, model::undo)
+            RoundAction(Icons.Filled.Close, t.pass, No, 64, top != null) { top?.let { model.swipe(it, SwipeAction.PASS) } }
+            RoundAction(Icons.Filled.Favorite, t.like, Yes, 64, top != null) { top?.let { model.swipe(it, SwipeAction.LIKE) } }
+            RoundAction(Icons.Filled.Info, t.viewProfile, MaterialTheme.colorScheme.primary, 48, top != null) {
                 top?.let { model.overlays += Overlay.Profile(it, canSwipe = true) }
             }
         }
@@ -122,8 +122,8 @@ private fun SwipeCard(model: AppModel, profile: PublicProfile) {
             },
     ) {
         ProfileCard(model, profile, Modifier.fillMaxSize())
-        Stamp("CURTI", Yes, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = (offset.value.x / 250f).coerceIn(0f, 1f); rotationZ = -12f })
-        Stamp("PASSO", No, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = (-offset.value.x / 250f).coerceIn(0f, 1f); rotationZ = 12f })
+        Stamp(t.stampLike, Yes, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = (offset.value.x / 250f).coerceIn(0f, 1f); rotationZ = -12f })
+        Stamp(t.stampPass, No, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = (-offset.value.x / 250f).coerceIn(0f, 1f); rotationZ = 12f })
     }
 }
 
@@ -147,16 +147,18 @@ private fun ProfileCard(model: AppModel, profile: PublicProfile, modifier: Modif
         ) {
             Text("${profile.name}, ${profile.age}", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             profile.place()?.let { Text(it, color = Color.White) }
+            profile.goal?.let { Text(t.goal(it), color = Color.White, fontWeight = FontWeight.SemiBold) }
             if (profile.bio.isNotBlank()) Text(profile.bio, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (profile.interests.isNotEmpty()) {
-                Text(profile.interests.take(4).joinToString(" · "), color = Color(0xFFFFD08A), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(profile.interests.take(4).map { t.interest(it) }.joinToString(" · "), color = Color(0xFFFFD08A), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
+@Composable
 fun PublicProfile.place(): String? =
-    listOfNotNull(city.ifBlank { null }, distanceKm?.let { "a $it km" }).joinToString(", ").ifBlank { null }
+    listOfNotNull(city.ifBlank { null }, distanceKm?.let { t.distance(it) }).joinToString(", ").ifBlank { null }
 
 /** Tocar no lado direito ou esquerdo troca a foto. */
 @Composable
@@ -189,7 +191,7 @@ fun ProfilePhoto(model: AppModel, profile: PublicProfile, modifier: Modifier, ro
         if (photo == null) {
             Text(profile.name.take(1).uppercase(), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
         } else {
-            AsyncImage(model.api.photoUrl(photo), "Foto de ${profile.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(model.api.photoUrl(photo), t.photoOf(profile.name), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }
@@ -207,35 +209,36 @@ fun SearchScreen(model: AppModel) {
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             s.text, { s.text = it.take(100) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text("Nome, cidade ou interesse") }, singleLine = true,
+            placeholder = { Text(t.searchHint) }, singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = { IconButton({ filters = !filters }) { Icon(Icons.Filled.Tune, "Filtros") } },
+            trailingIcon = { IconButton({ filters = !filters }) { Icon(Icons.Filled.Tune, t.filters) } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); model.runSearch() }),
         )
         if (filters) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 AgeAndDistance(s.ages, { s.ages = it }, s.maxKm, { s.maxKm = it })
-                Button({ filters = false; focus.clearFocus(); model.runSearch() }, Modifier.fillMaxWidth()) { Text("Aplicar filtros") }
+                GoalChips(s.goal, any = true) { s.goal = it }
+                Button({ filters = false; focus.clearFocus(); model.runSearch() }, Modifier.fillMaxWidth()) { Text(t.applyFilters) }
             }
         }
         when {
             s.results.isNotEmpty() -> PeopleGrid(model, s.results, if (s.hasMore) ({ model.runSearch(more = true) }) else null)
             s.loading -> Centered { CircularProgressIndicator() }
-            s.searched -> Centered { Message("Ninguém encontrado", "Tente outra palavra ou mude os filtros.") }
+            s.searched -> Centered { Message(t.nobodyTitle, t.nobodyText) }
         }
     }
 }
 
 @Composable
 fun AgeAndDistance(ages: IntRange, onAges: (IntRange) -> Unit, km: Int, onKm: (Int) -> Unit) {
-    Text("Idade: ${ages.first} a ${ages.last} anos", style = MaterialTheme.typography.labelLarge)
+    Text(t.ageRange(ages.first, ages.last), style = MaterialTheme.typography.labelLarge)
     RangeSlider(
         value = ages.first.toFloat()..ages.last.toFloat(),
         onValueChange = { onAges(it.start.toInt()..it.endInclusive.toInt()) },
         valueRange = Rules.MIN_AGE.toFloat()..Rules.MAX_AGE.toFloat(),
     )
-    Text("Distância: até $km km", style = MaterialTheme.typography.labelLarge)
+    Text(t.maxDistance(km), style = MaterialTheme.typography.labelLarge)
     Slider(km.toFloat(), { onKm(it.toInt()) }, valueRange = 1f..Rules.MAX_DISTANCE_KM.toFloat())
 }
 
@@ -261,7 +264,7 @@ private fun PeopleGrid(model: AppModel, people: List<PublicProfile>, onMore: (()
             }
         }
         if (onMore != null) item(span = { GridItemSpan(maxLineSpan) }) {
-            TextButton(onMore) { Text("Ver mais") }
+            TextButton(onMore) { Text(t.seeMore) }
         }
     }
 }
@@ -274,10 +277,10 @@ fun LikesScreen(model: AppModel) {
     if (model.likes.isEmpty()) {
         Centered {
             Icon(Icons.Filled.Favorite, null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
-            Message("Nenhuma curtida por enquanto", "Quem curtir você aparece aqui, sem pagar nada para ver.")
+            Message(t.noLikesTitle, t.noLikesText)
         }
     } else Column {
-        Text("Quem curtiu você", Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
+        Text(t.whoLikedYou, Modifier.padding(start = 16.dp, top = 16.dp), style = MaterialTheme.typography.titleLarge)
         PeopleGrid(model, model.likes, null)
     }
 }
@@ -290,7 +293,7 @@ fun ProfileDetail(model: AppModel, overlay: Overlay.Profile, close: () -> Unit) 
     val p = overlay.profile
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t.back) }
             Spacer(Modifier.weight(1f))
             SafetyMenu(model, p, matchId = null)
         }
@@ -298,59 +301,51 @@ fun ProfileDetail(model: AppModel, overlay: Overlay.Profile, close: () -> Unit) 
             PhotoPager(model, p, Modifier.fillMaxWidth().aspectRatio(.85f))
             Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) {
                 Text("${p.name}, ${p.age}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(listOfNotNull(p.gender.label(), p.place()).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(t.gender(p.gender, false), p.place()).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                p.goal?.let { Text("${t.goal}: ${t.goal(it)}", fontWeight = FontWeight.SemiBold) }
                 if (p.bio.isNotBlank()) Text(p.bio, style = MaterialTheme.typography.bodyLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val mine = model.me?.interests.orEmpty().map { it.lowercase() }
-                    p.interests.forEach { FilterChip(it.lowercase() in mine, {}, { Text(it) }) }
+                    p.interests.forEach { FilterChip(it.lowercase() in mine, {}, { Text(t.interest(it)) }) }
                 }
             }
         }
         if (overlay.canSwipe) {
             Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                OutlinedButton({ model.swipe(p, SwipeAction.PASS); close() }, Modifier.weight(1f)) { Text("Passar") }
-                Button({ model.swipe(p, SwipeAction.LIKE) }, Modifier.weight(1f)) { Text("Curtir") }
+                OutlinedButton({ model.swipe(p, SwipeAction.PASS); close() }, Modifier.weight(1f)) { Text(t.pass) }
+                Button({ model.swipe(p, SwipeAction.LIKE) }, Modifier.weight(1f)) { Text(t.like) }
             }
         }
     }
 }
-
-private val reasons = listOf(
-    ReportReason.FAKE_PROFILE to "Perfil falso",
-    ReportReason.INAPPROPRIATE to "Conteúdo impróprio",
-    ReportReason.HARASSMENT to "Assédio ou ofensa",
-    ReportReason.UNDERAGE to "Parece menor de idade",
-    ReportReason.SPAM to "Golpe ou propaganda",
-    ReportReason.OTHER to "Outro motivo",
-)
 
 @Composable
 fun SafetyMenu(model: AppModel, profile: PublicProfile, matchId: String?) {
     var open by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     Box {
-        IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, "Mais opções") }
+        IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, t.moreOptions) }
         DropdownMenu(open, { open = false }) {
-            if (matchId != null) DropdownMenuItem({ Text("Desfazer match") }, { open = false; dialog = "unmatch" })
-            DropdownMenuItem({ Text("Bloquear") }, { open = false; dialog = "block" })
-            DropdownMenuItem({ Text("Denunciar") }, { open = false; dialog = "report" })
+            if (matchId != null) DropdownMenuItem({ Text(t.unmatch) }, { open = false; dialog = "unmatch" })
+            DropdownMenuItem({ Text(t.block) }, { open = false; dialog = "block" })
+            DropdownMenuItem({ Text(t.report) }, { open = false; dialog = "report" })
         }
     }
     val dismiss = { dialog = null }
     when (dialog) {
-        "unmatch" -> Confirm("Desfazer match?", "A conversa some para os dois e vocês não se veem mais no app.", "Desfazer", dismiss) {
+        "unmatch" -> Confirm(t.unmatchTitle, t.unmatchText, t.unmatch, dismiss) {
             model.unmatch(matchId!!)
         }
-        "block" -> Confirm("Bloquear ${profile.name}?", "Vocês não vão mais se ver no app. A pessoa não é avisada.", "Bloquear", dismiss) {
+        "block" -> Confirm(t.blockTitle(profile.name), t.blockText, t.block, dismiss) {
             model.block(profile)
         }
         "report" -> AlertDialog(
-            dismiss, confirmButton = { TextButton(dismiss) { Text("Cancelar") } },
-            title = { Text("Por que você quer denunciar?") },
+            dismiss, confirmButton = { TextButton(dismiss) { Text(t.cancel) } },
+            title = { Text(t.reportTitle) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    reasons.forEach { (reason, label) ->
-                        Text(label, Modifier.fillMaxWidth().clickable { dismiss(); model.report(profile, reason) }.padding(vertical = 14.dp))
+                    ReportReason.entries.forEach { reason ->
+                        Text(t.reason(reason), Modifier.fillMaxWidth().clickable { dismiss(); model.report(profile, reason) }.padding(vertical = 14.dp))
                     }
                 }
             },
@@ -362,6 +357,6 @@ fun SafetyMenu(model: AppModel, profile: PublicProfile, matchId: String?) {
 fun Confirm(title: String, text: String, action: String, dismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
     dismiss,
     confirmButton = { TextButton({ dismiss(); onConfirm() }) { Text(action) } },
-    dismissButton = { TextButton(dismiss) { Text("Cancelar") } },
+    dismissButton = { TextButton(dismiss) { Text(t.cancel) } },
     title = { Text(title) }, text = { Text(text) },
 )

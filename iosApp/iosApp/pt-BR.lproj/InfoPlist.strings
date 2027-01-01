@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Sua posição aproximada serve para mostrar pessoas perto de você. Os outros veem só a distância.";
+"NSMicrophoneUsageDescription" = "Para falar nas chamadas com quem deu match com você.";
+"NSCameraUsageDescription" = "Para aparecer nas chamadas de vídeo com quem deu match com você.";

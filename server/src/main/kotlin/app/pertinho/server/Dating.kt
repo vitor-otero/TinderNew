@@ -9,6 +9,9 @@ import kotlin.math.roundToInt
 
 data class SearchFilters(
     val text: String = "",
+    /** Chaves de interesses cujo nome traduzido combina com o texto digitado. */
+    val interests: List<String> = emptyList(),
+    val goal: Goal? = null,
     val minAge: Int? = null,
     val maxAge: Int? = null,
     val maxDistanceKm: Int? = null,
@@ -41,10 +44,11 @@ class Dating(private val db: Database) {
                AND $IN_MY_AGE_RANGE AND $IN_MY_DISTANCE
                AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = me.id AND s.target_id = u.id AND s.action = 'LIKE')
                AND (u.name ILIKE ? OR u.city ILIKE ? OR u.bio ILIKE ?
-                    OR EXISTS (SELECT 1 FROM unnest(u.interests) i WHERE i ILIKE ?))
+                    OR u.interests && ? OR EXISTS (SELECT 1 FROM unnest(u.interests) i WHERE i ILIKE ?))
+               AND (?::text IS NULL OR u.goal = ?)
                ORDER BY distance NULLS LAST, u.last_active_at DESC, u.id
                LIMIT 30 OFFSET ?""",
-            me, f.minAge, f.maxAge, f.maxDistanceKm, like, like, like, like, f.offset, map = ::profile,
+            me, f.minAge, f.maxAge, f.maxDistanceKm, like, like, like, f.interests, like, f.goal?.name, f.goal?.name, f.offset, map = ::profile,
         ).withPhotos(this)
     }
 
@@ -61,7 +65,7 @@ class Dating(private val db: Database) {
     }
 
     suspend fun swipe(me: UUID, target: UUID, action: SwipeAction): SwipeResult = db.tx {
-        if (me == target) badRequest("Você não pode avaliar o próprio perfil.")
+        if (me == target) badRequest(Problem.OWN_PROFILE)
         val (a, b) = ordered(me, target)
         // Duas curtidas ao mesmo tempo entram em fila aqui, para a segunda enxergar a primeira.
         query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "$a:$b") { }
@@ -76,7 +80,7 @@ class Dating(private val db: Database) {
                AND (? OR (u.visible AND $MUTUAL_GENDER))""",
             me, target, likedMe,
         ) { }.isNotEmpty()
-        if (!allowed) notFound("Esse perfil não está mais disponível.")
+        if (!allowed) notFound(Problem.PROFILE_UNAVAILABLE)
 
         exec(
             """INSERT INTO swipes (swiper_id, target_id, action) VALUES (?, ?, ?)
@@ -94,8 +98,8 @@ class Dating(private val db: Database) {
     suspend fun undo(me: UUID): PublicProfile = db.tx {
         val last = query(
             "SELECT target_id FROM swipes WHERE swiper_id = ? ORDER BY created_at DESC LIMIT 1", me,
-        ) { it.getObject(1, UUID::class.java) }.firstOrNull() ?: notFound("Não há nada para desfazer.")
-        if (findMatch(me, last) != null) conflict("Vocês já deram match.")
+        ) { it.getObject(1, UUID::class.java) }.firstOrNull() ?: notFound(Problem.NOTHING_TO_UNDO)
+        if (findMatch(me, last) != null) conflict(Problem.ALREADY_MATCHED)
         exec("DELETE FROM swipes WHERE swiper_id = ? AND target_id = ?", me, last)
         loadProfile(me, last)
     }
@@ -137,11 +141,14 @@ class Dating(private val db: Database) {
         }
     }
 
+    /** Confirma o match e devolve quem está do outro lado. */
+    suspend fun partner(me: UUID, matchId: UUID): UUID = db.tx { otherPerson(me, matchId) }
+
     /** Bloqueia e devolve o id do match desfeito, se havia um. */
     suspend fun block(me: UUID, target: UUID): UUID? = db.tx { blockIn(me, target) }
 
     suspend fun report(me: UUID, target: UUID, r: ReportRequest): UUID? = db.tx {
-        if (me == target) badRequest("Você não pode denunciar o próprio perfil.")
+        if (me == target) badRequest(Problem.OWN_PROFILE)
         requireUser(target)
         exec(
             "INSERT INTO reports (reporter_id, reported_id, reason, details) VALUES (?, ?, ?, ?)",
@@ -158,7 +165,7 @@ class Dating(private val db: Database) {
     }
 
     private fun Connection.blockIn(me: UUID, target: UUID): UUID? {
-        if (me == target) badRequest("Você não pode bloquear o próprio perfil.")
+        if (me == target) badRequest(Problem.OWN_PROFILE)
         requireUser(target)
         exec("INSERT INTO blocks VALUES (?, ?) ON CONFLICT DO NOTHING", me, target)
         exec(
@@ -171,7 +178,7 @@ class Dating(private val db: Database) {
     }
 
     private fun Connection.requireUser(id: UUID) {
-        if (query("SELECT 1 FROM users WHERE id = ?", id) { }.isEmpty()) notFound("Esse perfil não existe mais.")
+        if (query("SELECT 1 FROM users WHERE id = ?", id) { }.isEmpty()) notFound(Problem.PROFILE_UNAVAILABLE)
     }
 
     private fun Connection.findMatch(x: UUID, y: UUID): UUID? {
@@ -185,7 +192,7 @@ class Dating(private val db: Database) {
     private fun Connection.otherPerson(me: UUID, matchId: UUID): UUID = query(
         "SELECT CASE WHEN user_a = ? THEN user_b ELSE user_a END FROM matches WHERE id = ? AND (user_a = ? OR user_b = ?)",
         me, matchId, me, me,
-    ) { it.getObject(1, UUID::class.java) }.firstOrNull() ?: notFound("Esse match não existe mais.")
+    ) { it.getObject(1, UUID::class.java) }.firstOrNull() ?: notFound(Problem.MATCH_GONE)
 
     private fun Connection.loadMatch(me: UUID, id: UUID): Match {
         val other = otherPerson(me, id)
@@ -245,6 +252,7 @@ class Dating(private val db: Database) {
             name = rs.getString("name"),
             age = rs.getInt("age"),
             gender = Gender.valueOf(rs.getString("gender")),
+            goal = rs.getString("goal")?.let(Goal::valueOf),
             bio = rs.getString("bio"),
             city = rs.getString("city"),
             interests = rs.strings("interests"),

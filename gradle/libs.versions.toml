@@ -14,6 +14,7 @@ serialization = "1.13.0"
 ktor = "3.6.3"
 coil = "3.7.0"
 settings = "1.3.0"
+webrtc-android = "1.3.10"
 postgres = "42.7.15"
 hikari = "7.1.0"
 flyway = "13.15.0"
@@ -58,6 +59,7 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-ktor = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
 settings = { module = "com.russhwolf:multiplatform-settings", version.ref = "settings" }
+webrtc-android = { module = "io.getstream:stream-webrtc-android", version.ref = "webrtc-android" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

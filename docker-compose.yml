@@ -21,6 +21,8 @@ services:
       DB_USER: pertinho
       DB_PASSWORD: ${DB_PASSWORD:?Copie .env.example para .env}
       SEED_DEMO: ${SEED_DEMO:-false}
+      TURN_SECRET: ${TURN_SECRET:?Copie .env.example para .env}
+      TURN_HOST: ${TURN_HOST:-}
     ports:
       - "${PORT:-8080}:8080"
     volumes:
@@ -29,6 +31,30 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+
+  # Retransmite áudio e vídeo das chamadas. Só aceita tráfego entre participantes deste mesmo
+  # servidor, por isso ninguém consegue usá-lo para alcançar outras máquinas da rede.
+  turn:
+    image: coturn/coturn:4.19.2
+    environment:
+      TURN_SECRET: ${TURN_SECRET:?Copie .env.example para .env}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        ip=$$(hostname -i | cut -d' ' -f1);
+        exec turnserver -n --log-file=stdout --no-tls --fingerprint
+        --realm=pertinho --use-auth-secret --static-auth-secret="$$TURN_SECRET"
+        --listening-ip=$$ip --relay-ip=$$ip --allowed-peer-ip=$$ip
+        --denied-peer-ip=0.0.0.0-255.255.255.255
+        --user-quota=12 --total-quota=1200
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+    networks: [turn]
+    restart: unless-stopped
+
+networks:
+  turn:
 
 volumes:
   db:

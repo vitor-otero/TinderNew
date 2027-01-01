@@ -22,11 +22,6 @@ import androidx.compose.ui.unit.dp
 import app.pertinho.core.*
 import coil3.compose.AsyncImage
 
-private val suggestions = listOf(
-    "Música", "Cinema", "Viagens", "Culinária", "Café", "Livros", "Games", "Praia", "Trilhas", "Academia",
-    "Dança", "Arte", "Fotografia", "Cachorros", "Gatos", "Futebol", "Churrasco", "Corrida",
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(model: AppModel) {
@@ -34,7 +29,7 @@ fun ProfileScreen(model: AppModel) {
     var form by remember(me.id) {
         mutableStateOf(
             UpdateProfileRequest(
-                me.name, me.gender, me.interestedIn, me.bio, me.city, me.interests,
+                me.name, me.gender, me.interestedIn, me.goal, me.bio, me.city, me.interests,
                 me.minAge, me.maxAge, me.maxDistanceKm, me.visible,
             ),
         )
@@ -42,7 +37,7 @@ fun ProfileScreen(model: AppModel) {
     var error by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val locate = rememberLocationReader(model::saveLocation) {
-        model.notify("Não deu para ler sua localização. Confira a permissão nos ajustes do aparelho.")
+        model.notify(model.strings.locationFailed)
     }
 
     Column(
@@ -54,34 +49,35 @@ fun ProfileScreen(model: AppModel) {
 
         OutlinedTextField(
             form.name, { form = form.copy(name = it.take(Rules.MAX_NAME)) }, Modifier.fillMaxWidth(),
-            label = { Text("Nome") }, singleLine = true,
+            label = { Text(t.name) }, singleLine = true,
         )
         OutlinedTextField(
-            form.bio, { form = form.copy(bio = it.take(Rules.MAX_BIO)) }, Modifier.fillMaxWidth(), label = { Text("Sobre mim") },
+            form.bio, { form = form.copy(bio = it.take(Rules.MAX_BIO)) }, Modifier.fillMaxWidth(), label = { Text(t.aboutMe) },
             minLines = 3, supportingText = { Text("${form.bio.length}/${Rules.MAX_BIO}") },
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         )
         OutlinedTextField(
             form.city, { form = form.copy(city = it.take(Rules.MAX_CITY)) }, Modifier.fillMaxWidth(),
-            label = { Text("Cidade") }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words),
+            label = { Text(t.city) }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words),
         )
 
         Column {
-            Text("Interesses (até ${Rules.MAX_INTERESTS})", style = MaterialTheme.typography.labelLarge)
+            Text(t.interests(Rules.MAX_INTERESTS), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (suggestions + form.interests).distinct().forEach { interest ->
+                (Interests.keys + form.interests).distinct().forEach { interest ->
                     val selected = interest in form.interests
                     FilterChip(
                         selected,
                         { form = form.copy(interests = if (selected) form.interests - interest else form.interests + interest) },
-                        { Text(interest) }, enabled = selected || form.interests.size < Rules.MAX_INTERESTS,
+                        { Text(t.interest(interest)) }, enabled = selected || form.interests.size < Rules.MAX_INTERESTS,
                     )
                 }
             }
         }
 
-        GenderChips("Eu sou", setOf(form.gender)) { form = form.copy(gender = it) }
-        GenderChips("Quero conhecer", form.interestedIn, plural = true) { form = form.copy(interestedIn = form.interestedIn.toggle(it)) }
+        GoalChips(form.goal) { form = form.copy(goal = it) }
+        GenderChips(t.iAm, setOf(form.gender)) { form = form.copy(gender = it) }
+        GenderChips(t.wantToMeet, form.interestedIn, plural = true) { form = form.copy(interestedIn = form.interestedIn.toggle(it)) }
         Column {
             AgeAndDistance(
                 form.minAge..form.maxAge, { form = form.copy(minAge = it.first, maxAge = it.last) },
@@ -90,17 +86,17 @@ fun ProfileScreen(model: AppModel) {
         }
         OutlinedButton(locate, Modifier.fillMaxWidth(), enabled = !model.busy) {
             Icon(Icons.Filled.MyLocation, null, Modifier.padding(end = 8.dp))
-            Text(if (me.hasLocation) "Atualizar minha localização" else "Usar minha localização")
+            Text(if (me.hasLocation) t.updateLocation else t.useLocation)
         }
         Text(
-            "Guardamos só a posição aproximada, e as outras pessoas veem apenas a distância.",
+            t.locationPrivacy,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Mostrar meu perfil")
+                Text(t.showProfile)
                 Text(
-                    "Desligado, você some da busca, mas mantém suas conversas.",
+                    t.showProfileText,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -109,14 +105,18 @@ fun ProfileScreen(model: AppModel) {
 
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(
-            { error = Rules.profileError(form); if (error == null) model.saveProfile(form) },
+            { error = Rules.profileError(form)?.let(model.strings::problem); if (error == null) model.saveProfile(form) },
             Modifier.fillMaxWidth().height(52.dp), enabled = !model.busy,
-        ) { Text("Salvar") }
+        ) { Text(t.save) }
 
         HorizontalDivider()
-        TextButton(model::logout, enabled = !model.busy) { Text("Sair da conta") }
+        Column {
+            Text(t.language, style = MaterialTheme.typography.labelLarge)
+            LanguageChips(model)
+        }
+        TextButton(model::logout, enabled = !model.busy) { Text(t.signOut) }
         TextButton({ deleting = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            Text("Apagar minha conta")
+            Text(t.deleteAccount)
         }
     }
 
@@ -126,10 +126,10 @@ fun ProfileScreen(model: AppModel) {
 @Composable
 private fun Photos(model: AppModel, me: MyProfile) {
     var selected by remember { mutableStateOf<Photo?>(null) }
-    val pick = rememberPhotoPicker(model::addPhoto) { model.notify("Não deu para abrir essa foto. Tente outra.") }
+    val pick = rememberPhotoPicker(model::addPhoto) { model.notify(model.strings.photoFailed) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (me.photos.isEmpty()) Text("Perfis com foto recebem muito mais atenção. Adicione a primeira!")
+        if (me.photos.isEmpty()) Text(t.photoTip)
         (0 until Rules.MAX_PHOTOS).chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { i ->
@@ -141,9 +141,9 @@ private fun Photos(model: AppModel, me: MyProfile) {
                         Alignment.Center,
                     ) {
                         when {
-                            photo != null -> AsyncImage(model.api.photoUrl(photo), "Sua foto ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            photo != null -> AsyncImage(model.api.photoUrl(photo), "${t.yourPhoto} ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             model.busy && i == me.photos.size -> CircularProgressIndicator()
-                            else -> Icon(Icons.Filled.AddAPhoto, "Adicionar foto", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else -> Icon(Icons.Filled.AddAPhoto, t.addPhoto, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -154,10 +154,10 @@ private fun Photos(model: AppModel, me: MyProfile) {
     selected?.let { photo ->
         AlertDialog(
             { selected = null },
-            title = { Text("Sua foto") },
-            text = { Text("A foto principal é a primeira que as pessoas veem.") },
-            confirmButton = { TextButton({ selected = null; model.makeMainPhoto(photo) }) { Text("Tornar principal") } },
-            dismissButton = { TextButton({ selected = null; model.deletePhoto(photo) }) { Text("Apagar") } },
+            title = { Text(t.yourPhoto) },
+            text = { Text(t.mainPhotoText) },
+            confirmButton = { TextButton({ selected = null; model.makeMainPhoto(photo) }) { Text(t.makeMain) } },
+            dismissButton = { TextButton({ selected = null; model.deletePhoto(photo) }) { Text(t.delete) } },
         )
     }
 }
@@ -167,14 +167,14 @@ private fun DeleteDialog(dismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
     AlertDialog(
         dismiss,
-        title = { Text("Apagar sua conta?") },
+        title = { Text(t.deleteTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Perfil, fotos, matches e conversas serão apagados para sempre. Digite sua senha para confirmar.")
-                OutlinedTextField(password, { password = it }, label = { Text("Senha") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Text(t.deleteText)
+                OutlinedTextField(password, { password = it }, label = { Text(t.password) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             }
         },
-        confirmButton = { TextButton({ dismiss(); onConfirm(password) }, enabled = password.isNotEmpty()) { Text("Apagar para sempre") } },
-        dismissButton = { TextButton(dismiss) { Text("Cancelar") } },
+        confirmButton = { TextButton({ dismiss(); onConfirm(password) }, enabled = password.isNotEmpty()) { Text(t.deleteForever) } },
+        dismissButton = { TextButton(dismiss) { Text(t.cancel) } },
     )
 }

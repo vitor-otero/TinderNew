@@ -20,45 +20,47 @@ object Rules {
 
     private val emailRegex = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
 
-    fun emailError(email: String): String? =
-        if (email.length <= 254 && emailRegex.matches(email.trim())) null else "Digite um e-mail válido."
+    fun emailError(email: String): Problem? =
+        if (email.length <= 254 && emailRegex.matches(email.trim())) null else Problem.INVALID_EMAIL
 
-    fun passwordError(password: String): String? = when {
-        password.length < MIN_PASSWORD -> "A senha precisa ter pelo menos $MIN_PASSWORD caracteres."
-        password.encodeToByteArray().size > MAX_PASSWORD_BYTES -> "A senha é longa demais."
+    fun passwordError(password: String): Problem? = when {
+        password.length < MIN_PASSWORD -> Problem.PASSWORD_TOO_SHORT
+        password.encodeToByteArray().size > MAX_PASSWORD_BYTES -> Problem.PASSWORD_TOO_LONG
         else -> null
     }
 
-    fun nameError(name: String): String? = when {
-        name.isBlank() -> "Digite seu nome."
-        name.trim().length > MAX_NAME -> "O nome pode ter até $MAX_NAME caracteres."
+    fun nameError(name: String): Problem? = when {
+        name.isBlank() -> Problem.NAME_REQUIRED
+        name.trim().length > MAX_NAME -> Problem.NAME_TOO_LONG
         else -> null
     }
 
-    fun profileError(r: UpdateProfileRequest): String? = nameError(r.name) ?: when {
-        r.interestedIn.isEmpty() -> "Escolha quem você quer conhecer."
-        r.bio.length > MAX_BIO -> "A bio pode ter até $MAX_BIO caracteres."
-        r.city.length > MAX_CITY -> "O nome da cidade é longo demais."
-        r.interests.size > MAX_INTERESTS -> "Escolha até $MAX_INTERESTS interesses."
-        r.interests.any { it.isBlank() || it.length > MAX_INTEREST_LENGTH } ->
-            "Cada interesse pode ter até $MAX_INTEREST_LENGTH caracteres."
-        r.minAge < MIN_AGE || r.maxAge > MAX_AGE || r.minAge > r.maxAge -> "Faixa de idade inválida."
-        r.maxDistanceKm !in 1..MAX_DISTANCE_KM -> "Distância inválida."
+    fun profileError(r: UpdateProfileRequest): Problem? = nameError(r.name) ?: when {
+        r.interestedIn.isEmpty() -> Problem.INTERESTED_IN_REQUIRED
+        r.bio.length > MAX_BIO -> Problem.BIO_TOO_LONG
+        r.city.length > MAX_CITY -> Problem.CITY_TOO_LONG
+        r.interests.size > MAX_INTERESTS -> Problem.TOO_MANY_INTERESTS
+        r.interests.any { it.isBlank() || it.length > MAX_INTEREST_LENGTH } -> Problem.INTEREST_TOO_LONG
+        r.minAge < MIN_AGE || r.maxAge > MAX_AGE || r.minAge > r.maxAge -> Problem.AGE_RANGE_INVALID
+        r.maxDistanceKm !in 1..MAX_DISTANCE_KM -> Problem.DISTANCE_INVALID
         else -> null
     }
 
-    fun messageError(text: String): String? = when {
-        text.isBlank() -> "Escreva uma mensagem."
-        text.length > MAX_MESSAGE -> "A mensagem pode ter até $MAX_MESSAGE caracteres."
+    fun messageError(text: String): Problem? = when {
+        text.isBlank() -> Problem.MESSAGE_EMPTY
+        text.length > MAX_MESSAGE -> Problem.MESSAGE_TOO_LONG
         else -> null
     }
 
-    /** Converte "31/12/1990" em "1990-12-31"; devolve null se a data não existe. */
-    fun parseBrazilianDate(text: String): String? {
+    /**
+     * Converte "31/12/1990" em "1990-12-31"; devolve null se a data não existe.
+     * Com [monthFirst], lê no formato americano: "12/31/1990".
+     */
+    fun parseDate(text: String, monthFirst: Boolean = false): String? {
         val parts = text.trim().split("/")
         if (parts.size != 3 || parts[2].length != 4) return null
-        val day = parts[0].toIntOrNull() ?: return null
-        val month = parts[1].toIntOrNull() ?: return null
+        val day = parts[if (monthFirst) 1 else 0].toIntOrNull() ?: return null
+        val month = parts[if (monthFirst) 0 else 1].toIntOrNull() ?: return null
         val year = parts[2].toIntOrNull() ?: return null
         if (year < 1900 || month !in 1..12) return null
         val leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0

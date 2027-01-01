@@ -48,7 +48,7 @@ class ApiTest {
         testApplication {
             val photos = PhotoStore(dir)
             val demoData = if (demo) Demo(db, photos).also { it.seed() } else null
-            application { pertinho(db, photos, demoData, authPerMinute) }
+            application { pertinho(db, photos, demoData, Turn("segredo", "", 3478), authPerMinute) }
             http = createClient {
                 install(ContentNegotiation) { json() }
                 install(WebSockets) { contentConverter = KotlinxWebsocketSerializationConverter(Json) }
@@ -74,7 +74,7 @@ class ApiTest {
             assertEquals(HttpStatusCode.NoContent, call(HttpMethod.Put, "/me/location", LocationRequest(lat, lon)).status)
         }
         suspend fun edit(change: UpdateProfileRequest.() -> UpdateProfileRequest): HttpResponse = with(profile) {
-            call(HttpMethod.Put, "/me", UpdateProfileRequest(name, gender, interestedIn, bio, city, interests, minAge, maxAge, maxDistanceKm, visible).change())
+            call(HttpMethod.Put, "/me", UpdateProfileRequest(name, gender, interestedIn, goal, bio, city, interests, minAge, maxAge, maxDistanceKm, visible).change())
         }
     }
 
@@ -108,7 +108,7 @@ class ApiTest {
         assertEquals(HttpStatusCode.OK, login(" Ana@Exemplo.com ", "senha-boa").status)
         for (bad in listOf(login("ana@exemplo.com", "errada123"), login("nao@existe.com", "senha-boa"))) {
             assertEquals(HttpStatusCode.Unauthorized, bad.status)
-            assertEquals("E-mail ou senha incorretos.", bad.body<ApiError>().message)
+            assertEquals(Problem.WRONG_CREDENTIALS, bad.body<ApiError>().code)
         }
         assertEquals(HttpStatusCode.Unauthorized, http.get("/me").status)
         ana.post("/auth/logout")
@@ -122,7 +122,7 @@ class ApiTest {
         repeat(2) { assertEquals(HttpStatusCode.Unauthorized, login("a@b.com", "x").status) }
         val blocked = login("a@b.com", "x")
         assertEquals(HttpStatusCode.TooManyRequests, blocked.status)
-        assertContains(blocked.body<ApiError>().message, "Espere")
+        assertEquals(Problem.TOO_MANY_ATTEMPTS, blocked.body<ApiError>().code)
     }
 
     @Test fun `descobrir respeita genero idade distancia e visibilidade`() = api {
@@ -146,9 +146,13 @@ class ApiTest {
 
     @Test fun `busca por texto`() = api {
         val ana = ana()
-        beto().edit { copy(interests = listOf("Trilhas", "Café"), city = "Recife") }
+        beto().edit { copy(interests = listOf("hiking", "Xadrez"), goal = Goal.SERIOUS, city = "Recife") }
         person("Caio", Gender.MAN, Gender.WOMAN).edit { copy(bio = "100% cinéfilo") }
-        assertEquals(listOf("Beto"), ana.search("q=trilh"))
+        assertEquals(listOf("Beto"), ana.search("q=xad"))
+        assertEquals(listOf("Beto"), ana.search("q=trilhas&interest=hiking"))
+        assertEquals(listOf("Beto"), ana.search("goal=SERIOUS"))
+        assertEquals(emptyList(), ana.search("goal=CASUAL"))
+        assertEquals(Goal.SERIOUS, ana.get("/discover").body<List<PublicProfile>>().first { it.name == "Beto" }.goal)
         assertEquals(listOf("Beto"), ana.search("q=RECIFE"))
         assertEquals(listOf("Caio"), ana.search("q=%25"))
         assertEquals(emptyList(), ana.search("q=_"))
@@ -210,6 +214,28 @@ class ApiTest {
             assertEquals(HttpStatusCode.NotFound, beto.post(path, SendMessageRequest("volta")).status)
             assertEquals(emptyList(), beto.search("q="))
         }
+    }
+
+    @Test fun `chamada so entre quem deu match e esta conectado`() = api {
+        val (ana, beto) = ana() to beto()
+        val intruder = person("Caio", Gender.MAN, Gender.WOMAN)
+        beto.like(ana)
+        val path = "/matches/${ana.like(beto)!!.id}/call"
+        val invite = CallSignal("c1", CallStep.INVITE, video = true)
+        val offline = ana.post(path, invite)
+        assertEquals(HttpStatusCode.Conflict to Problem.NOT_ONLINE, offline.status to offline.body<ApiError>().code)
+        http.webSocket("/ws", { bearerAuth(beto.token) }) {
+            kotlinx.coroutines.delay(200)
+            assertEquals(HttpStatusCode.NotFound, intruder.post(path, invite).status)
+            assertEquals(HttpStatusCode.NoContent, ana.post(path, invite).status)
+            val event = assertNotNull(withTimeout(3000) { receiveDeserialized<LiveEvent>() }.call)
+            assertEquals(ana.id to invite, event.fromUserId to event.signal)
+            beto.post(path, CallSignal("c1", CallStep.ACCEPT))
+            assertEquals(beto.id, withTimeout(3000) { receiveDeserialized<LiveEvent>() }.call?.fromUserId)
+        }
+        val config = ana.get("/calls/config").body<CallConfig>()
+        assertEquals("turn:localhost:3478?transport=udp", config.urls.first())
+        assertTrue(config.username.endsWith(ana.id))
     }
 
     @Test fun `mensagens antigas vem em paginas`() = api {

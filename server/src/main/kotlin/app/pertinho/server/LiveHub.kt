@@ -18,6 +18,8 @@ class LiveHub {
         sessions.computeIfPresent(user) { _, set -> (set - session).ifEmpty { null } }
     }
 
+    fun isOnline(user: UUID) = sessions.containsKey(user)
+
     suspend fun send(user: UUID, event: LiveEvent) {
         sessions[user]?.forEach { session ->
             // Uma conexão que caiu não pode atrapalhar quem está enviando; o app recarrega ao reconectar.

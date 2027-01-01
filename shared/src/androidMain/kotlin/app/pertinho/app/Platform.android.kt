@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.location.Location
 import android.location.LocationManager
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Looper
@@ -17,13 +18,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
 import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.text.SimpleDateFormat
@@ -99,3 +106,55 @@ actual fun OnBack(enabled: Boolean, action: () -> Unit) = BackHandler(enabled, a
 actual fun shortTime(epochMillis: Long): String =
     if (DateUtils.isToday(epochMillis)) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(epochMillis))
     else SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(epochMillis))
+
+actual fun deviceLanguage(): String = Locale.getDefault().language
+
+@Composable
+actual fun CallVideo(engine: CallEngine, local: Boolean, modifier: Modifier) {
+    val android = engine as AndroidCallEngine
+    AndroidView(
+        factory = { context ->
+            SurfaceViewRenderer(context).apply {
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                // Sem isto a câmera local fica escondida atrás do vídeo da outra pessoa.
+                if (local) setZOrderMediaOverlay(true)
+                android.attach(this, local)
+            }
+        },
+        modifier = modifier,
+        onRelease = { android.detach(it, local) },
+    )
+}
+
+@Composable
+actual fun rememberCallPermission(video: Boolean, onGranted: () -> Unit, onDenied: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { video })
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) onGranted() else onDenied()
+    }
+    return {
+        val missing = wanted.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) onGranted() else launcher.launch(missing.toTypedArray())
+    }
+}
+
+@Composable
+actual fun Ringing() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val ringtone = RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
+        ringtone?.isLooping = true
+        ringtone?.play()
+        onDispose { ringtone?.stop() }
+    }
+}
+
+@Composable
+actual fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+}

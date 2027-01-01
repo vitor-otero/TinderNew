@@ -17,14 +17,17 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 
-/** Falha com mensagem pronta para mostrar na tela. */
-open class ApiFailure(override val message: String) : Exception(message)
-class SessionExpired : ApiFailure("Entre de novo na sua conta.")
-class Offline : ApiFailure("Sem conexão com o servidor.")
+open class ApiFailure(private val problem: Problem) : Exception(problem.name) {
+    open fun text(t: Strings): String = t.problem(problem)
+}
+class SessionExpired : ApiFailure(Problem.SIGNED_OUT)
+class Offline : ApiFailure(Problem.UNKNOWN) {
+    override fun text(t: Strings) = t.offline
+}
 
 class Api(serverUrl: String) {
     private val base = serverUrl.trimEnd('/')
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     var token: String? = null
 
     private val http = HttpClient {
@@ -60,9 +63,13 @@ class Api(serverUrl: String) {
     suspend fun deletePhoto(id: String): MyProfile = call(HttpMethod.Delete, "/me/photos/$id").body()
 
     suspend fun discover(): List<PublicProfile> = call(HttpMethod.Get, "/discover").body()
-    suspend fun search(text: String, minAge: Int, maxAge: Int, maxKm: Int, offset: Int): List<PublicProfile> = send {
+    suspend fun search(
+        text: String, interests: List<String>, goal: Goal?, minAge: Int, maxAge: Int, maxKm: Int, offset: Int,
+    ): List<PublicProfile> = send {
         url("$base/search")
         parameter("q", text)
+        interests.forEach { parameter("interest", it) }
+        if (goal != null) parameter("goal", goal.name)
         parameter("minAge", minAge)
         parameter("maxAge", maxAge)
         parameter("maxDistanceKm", maxKm)
@@ -80,6 +87,9 @@ class Api(serverUrl: String) {
     suspend fun sendMessage(matchId: String, text: String): Message =
         call(HttpMethod.Post, "/matches/$matchId/messages", SendMessageRequest(text)).body()
     suspend fun markRead(matchId: String) { call(HttpMethod.Post, "/matches/$matchId/read") }
+
+    suspend fun callConfig(): CallConfig = call(HttpMethod.Get, "/calls/config").body()
+    suspend fun signal(matchId: String, signal: CallSignal) { call(HttpMethod.Post, "/matches/$matchId/call", signal) }
 
     suspend fun block(userId: String) { call(HttpMethod.Post, "/users/$userId/block") }
     suspend fun report(userId: String, reason: ReportReason) {
@@ -110,6 +120,7 @@ class Api(serverUrl: String) {
             is SwipeRequest -> jsonBody(body)
             is SendMessageRequest -> jsonBody(body)
             is ReportRequest -> jsonBody(body)
+            is CallSignal -> jsonBody(body)
             else -> error("Corpo sem suporte: $body")
         }
     }
@@ -129,6 +140,6 @@ class Api(serverUrl: String) {
         }
         if (response.status.isSuccess()) return response
         if (response.status == HttpStatusCode.Unauthorized && token != null) throw SessionExpired()
-        throw ApiFailure(runCatching { response.body<ApiError>().message }.getOrDefault("Algo deu errado. Tente de novo."))
+        throw ApiFailure(runCatching { response.body<ApiError>().code }.getOrDefault(Problem.UNKNOWN))
     }
 }

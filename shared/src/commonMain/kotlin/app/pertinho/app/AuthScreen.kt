@@ -24,20 +24,21 @@ fun AuthScreen(model: AppModel) {
     var gender by rememberSaveable { mutableStateOf<Gender?>(null) }
     var wants by remember { mutableStateOf(emptySet<Gender>()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val t = t
 
     fun submit() {
-        error = Rules.emailError(email)
+        error = Rules.emailError(email)?.let(t::problem)
         if (!creating) {
-            if (error == null && password.isEmpty()) error = "Digite sua senha."
+            if (error == null && password.isEmpty()) error = t.enterPassword
             if (error == null) model.login(email, password)
             return
         }
-        val date = Rules.parseBrazilianDate(birth.asDate())
+        val date = Rules.parseDate(birth.asDate(), t.monthFirst)
         val chosen = gender
-        error = error ?: Rules.passwordError(password) ?: Rules.nameError(name) ?: when {
-            date == null -> "Digite a data de nascimento como dia/mês/ano."
-            chosen == null -> "Escolha como você se identifica."
-            wants.isEmpty() -> "Escolha quem você quer conhecer."
+        error = error ?: (Rules.passwordError(password) ?: Rules.nameError(name))?.let(t::problem) ?: when {
+            date == null -> t.birthDateWrong
+            chosen == null -> t.chooseGender
+            wants.isEmpty() -> t.problem(Problem.INTERESTED_IN_REQUIRED)
             else -> null
         }
         if (error == null) model.register(RegisterRequest(email.trim(), password, name.trim(), date!!, chosen!!, wants))
@@ -50,44 +51,45 @@ fun AuthScreen(model: AppModel) {
     ) {
         Spacer(Modifier.height(if (creating) 8.dp else 64.dp))
         Logo(Modifier.size(96.dp, 60.dp))
-        Text("Pertinho", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-        Text("Conheça gente de verdade, de graça.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(APP_NAME, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Text(t.tagline, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
 
         val field = Modifier.fillMaxWidth().widthIn(max = 480.dp)
         OutlinedTextField(
-            email, { email = it }, field, label = { Text("E-mail") }, singleLine = true,
+            email, { email = it }, field, label = { Text(t.email) }, singleLine = true,
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         )
         OutlinedTextField(
-            password, { password = it }, field, label = { Text("Senha") }, singleLine = true,
-            supportingText = if (creating) ({ Text("Pelo menos ${Rules.MIN_PASSWORD} caracteres") }) else null,
+            password, { password = it }, field, label = { Text(t.password) }, singleLine = true,
+            supportingText = if (creating) ({ Text(t.passwordHint(Rules.MIN_PASSWORD)) }) else null,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
         )
         if (creating) {
             OutlinedTextField(
-                name, { name = it.take(Rules.MAX_NAME) }, field, label = { Text("Nome") }, singleLine = true,
+                name, { name = it.take(Rules.MAX_NAME) }, field, label = { Text(t.name) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             )
             OutlinedTextField(
                 birth, { birth = it.filter(Char::isDigit).take(8) }, field,
-                label = { Text("Data de nascimento") }, placeholder = { Text("DD/MM/AAAA") }, singleLine = true,
-                supportingText = { Text("Só a sua idade aparece no perfil. É preciso ter 18 anos ou mais.") },
+                label = { Text(t.birthDate) }, placeholder = { Text(t.birthDateFormat) }, singleLine = true,
+                supportingText = { Text(t.birthDateHint) },
                 visualTransformation = DateTransformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            GenderChips("Eu sou", setOfNotNull(gender), field) { gender = it }
-            GenderChips("Quero conhecer", wants, field, plural = true) { wants = wants.toggle(it) }
+            GenderChips(t.iAm, setOfNotNull(gender), field) { gender = it }
+            GenderChips(t.wantToMeet, wants, field, plural = true) { wants = wants.toggle(it) }
         }
         error?.let { Text(it, field, color = MaterialTheme.colorScheme.error) }
         Button(::submit, field.height(52.dp), enabled = !model.busy) {
             if (model.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            else Text(if (creating) "Criar conta" else "Entrar")
+            else Text(if (creating) t.createAccount else t.signIn)
         }
         TextButton(onClick = { creating = !creating; error = null }) {
-            Text(if (creating) "Já tenho conta" else "Criar uma conta")
+            Text(if (creating) t.haveAccount else t.createAnAccount)
         }
+        LanguageChips(model)
     }
 }
 
@@ -98,16 +100,32 @@ fun GenderChips(title: String, selected: Set<Gender>, modifier: Modifier = Modif
         Text(title, style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Gender.entries.forEach {
-                FilterChip(it in selected, { onClick(it) }, { Text(it.label(plural)) })
+                FilterChip(it in selected, { onClick(it) }, { Text(t.gender(it, plural)) })
             }
         }
     }
 }
 
-fun Gender.label(plural: Boolean = false) = when (this) {
-    Gender.WOMAN -> if (plural) "Mulheres" else "Mulher"
-    Gender.MAN -> if (plural) "Homens" else "Homem"
-    Gender.NON_BINARY -> if (plural) "Pessoas não binárias" else "Pessoa não binária"
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LanguageChips(model: AppModel) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(model.language == null, { model.choose(null) }, { Text(t.phoneLanguage) })
+        Language.entries.forEach { FilterChip(model.language == it, { model.choose(it) }, { Text(it.label) }) }
+    }
+}
+
+/** Com [any], a primeira opção é não filtrar. Sem ela, tocar de novo desmarca. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GoalChips(selected: Goal?, any: Boolean = false, onChange: (Goal?) -> Unit) {
+    Column {
+        Text(t.goal, style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (any) FilterChip(selected == null, { onChange(null) }, { Text(t.anyGoal) })
+            Goal.entries.forEach { FilterChip(it == selected, { onChange(if (it == selected) null else it) }, { Text(t.goal(it)) }) }
+        }
+    }
 }
 
 fun <T> Set<T>.toggle(item: T) = if (item in this) this - item else this + item

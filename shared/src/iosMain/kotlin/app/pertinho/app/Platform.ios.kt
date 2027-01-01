@@ -3,14 +3,22 @@
 package app.pertinho.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.uikit.LocalUIViewController
+import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.delay
+import platform.AVFoundation.*
+import platform.AudioToolbox.AudioServicesPlayAlertSound
+import platform.AudioToolbox.kSystemSoundID_Vibrate
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreLocation.*
@@ -133,4 +141,49 @@ actual fun shortTime(epochMillis: Long): String {
         if (NSCalendar.currentCalendar.isDateInToday(date)) timeStyle = NSDateFormatterShortStyle
         else setLocalizedDateFormatFromTemplate("ddMM")
     }.stringFromDate(date)
+}
+
+actual fun deviceLanguage(): String = (NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty().substringBefore('-')
+
+@Composable
+actual fun CallVideo(engine: CallEngine, local: Boolean, modifier: Modifier) =
+    UIKitView(factory = { (engine as IosCallEngine).makeVideoView(local) }, modifier = modifier)
+
+@Composable
+actual fun rememberCallPermission(video: Boolean, onGranted: () -> Unit, onDenied: () -> Unit): () -> Unit {
+    val granted by rememberUpdatedState(onGranted)
+    val denied by rememberUpdatedState(onDenied)
+    return {
+        askFor(AVMediaTypeAudio) { microphone ->
+            if (!microphone || !video) {
+                if (microphone) granted() else denied()
+            } else {
+                askFor(AVMediaTypeVideo) { camera -> if (camera) granted() else denied() }
+            }
+        }
+    }
+}
+
+private fun askFor(type: AVMediaType, onResult: (Boolean) -> Unit) =
+    AVCaptureDevice.requestAccessForMediaType(type) { ok ->
+        dispatch_async(dispatch_get_main_queue()) { onResult(ok) }
+    }
+
+@Composable
+actual fun Ringing() {
+    LaunchedEffect(Unit) {
+        while (true) {
+            AudioServicesPlayAlertSound(1005u) // Som de alerta do próprio iOS.
+            AudioServicesPlayAlertSound(kSystemSoundID_Vibrate)
+            delay(2_000)
+        }
+    }
+}
+
+@Composable
+actual fun KeepScreenOn() {
+    DisposableEffect(Unit) {
+        UIApplication.sharedApplication.idleTimerDisabled = true
+        onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
+    }
 }

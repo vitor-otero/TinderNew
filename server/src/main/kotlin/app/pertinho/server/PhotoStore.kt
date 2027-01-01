@@ -1,5 +1,6 @@
 package app.pertinho.server
 
+import app.pertinho.core.Problem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.awt.Color
@@ -36,21 +37,20 @@ class PhotoStore(private val dir: File) {
     }
 
     private fun decode(bytes: ByteArray): BufferedImage {
-        val invalid = "Envie uma foto em JPEG ou PNG."
         val stream = ImageIO.createImageInputStream(ByteArrayInputStream(bytes))
-        val reader = ImageIO.getImageReaders(stream).asSequence().firstOrNull() ?: badRequest(invalid)
+        val reader = ImageIO.getImageReaders(stream).asSequence().firstOrNull() ?: badRequest(Problem.PHOTO_INVALID)
         try {
-            if (reader.formatName.lowercase() !in setOf("jpeg", "jpg", "png")) badRequest(invalid)
+            if (reader.formatName.lowercase() !in setOf("jpeg", "jpg", "png")) badRequest(Problem.PHOTO_INVALID)
             reader.input = stream
             val source = try {
                 val (w, h) = reader.getWidth(0) to reader.getHeight(0)
                 // Confere o tamanho antes de decodificar, para um arquivo pequeno não ocupar toda a memória.
-                if (w.toLong() * h > MAX_PIXELS) badRequest("A foto é grande demais.")
+                if (w.toLong() * h > MAX_PIXELS) badRequest(Problem.PHOTO_TOO_LARGE)
                 reader.read(0)
             } catch (e: ApiException) {
                 throw e
             } catch (_: Exception) {
-                badRequest(invalid)
+                badRequest(Problem.PHOTO_INVALID)
             }
             val scale = minOf(1.0, MAX_SIDE.toDouble() / max(source.width, source.height))
             val w = max(1, (source.width * scale).toInt())

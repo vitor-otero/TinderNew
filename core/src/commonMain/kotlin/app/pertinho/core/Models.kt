@@ -5,6 +5,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class Gender { WOMAN, MAN, NON_BINARY }
 
+/** O que a pessoa busca no app. */
+@Serializable
+enum class Goal { SERIOUS, CASUAL, FRIENDSHIP, UNDECIDED }
+
 @Serializable
 enum class SwipeAction { LIKE, PASS }
 
@@ -40,6 +44,7 @@ data class MyProfile(
     val age: Int,
     val gender: Gender,
     val interestedIn: Set<Gender>,
+    val goal: Goal? = null,
     val bio: String,
     val city: String,
     val interests: List<String>,
@@ -56,6 +61,7 @@ data class UpdateProfileRequest(
     val name: String,
     val gender: Gender,
     val interestedIn: Set<Gender>,
+    val goal: Goal? = null,
     val bio: String,
     val city: String,
     val interests: List<String>,
@@ -75,6 +81,7 @@ data class PublicProfile(
     val name: String,
     val age: Int,
     val gender: Gender,
+    val goal: Goal? = null,
     val bio: String,
     val city: String,
     val interests: List<String>,
@@ -123,8 +130,33 @@ data class DeleteAccountRequest(val password: String)
 data class LiveEvent(
     val message: Message? = null,
     val newMatch: Match? = null,
+    val call: CallEvent? = null,
     val matchRemoved: String? = null,
 )
 
+/**
+ * Mensagens trocadas para montar uma chamada. O servidor só repassa; áudio e vídeo vão
+ * criptografados de ponta a ponta pelo WebRTC.
+ */
 @Serializable
-data class ApiError(val message: String)
+enum class CallStep { INVITE, ACCEPT, DECLINE, BUSY, HANG_UP, OFFER, ANSWER, CANDIDATE }
+
+@Serializable
+data class CallSignal(
+    val callId: String,
+    val step: CallStep,
+    val video: Boolean = false,
+    val sdp: String? = null,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int = 0,
+)
+
+@Serializable
+data class CallEvent(val matchId: String, val fromUserId: String, val signal: CallSignal)
+
+/** Servidor TURN que retransmite as chamadas, com senha temporária. */
+@Serializable
+data class CallConfig(val urls: List<String>, val username: String, val credential: String)
+
+@Serializable
+data class ApiError(val code: Problem = Problem.UNKNOWN)

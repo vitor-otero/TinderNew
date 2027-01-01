@@ -11,7 +11,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,12 +31,12 @@ fun MatchesScreen(model: AppModel) {
     if (model.matches.isEmpty()) {
         Centered {
             Icon(Icons.Filled.Forum, null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
-            Message("Nenhuma conversa ainda", "Quando você e outra pessoa se curtirem, a conversa começa aqui.")
+            Message(t.noChatsTitle, t.noChatsText)
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { Text("Conversas", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge) }
+        item { Text(t.tabMatches, Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge) }
         items(model.matches, key = { it.id }) { match ->
             Row(
                 Modifier.fillMaxWidth().clickable { model.openChat(match.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -46,8 +48,8 @@ fun MatchesScreen(model: AppModel) {
                     val last = match.lastMessage
                     Text(
                         when {
-                            last == null -> "Vocês se curtiram. Diga oi!"
-                            last.senderId == model.me?.id -> "Você: ${last.text}"
+                            last == null -> t.sayHi
+                            last.senderId == model.me?.id -> t.youSaid(last.text)
                             else -> last.text
                         },
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -75,7 +77,7 @@ fun ChatScreen(model: AppModel, matchId: String, close: () -> Unit) {
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, t.back) }
             Row(
                 Modifier.weight(1f).clickable { model.overlays += Overlay.Profile(match.profile, canSwipe = false) },
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -83,13 +85,18 @@ fun ChatScreen(model: AppModel, matchId: String, close: () -> Unit) {
                 ProfilePhoto(model, match.profile, Modifier.size(40.dp), round = true)
                 Text(match.profile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            val denied = { model.notify(model.strings.callPermission) }
+            val voice = rememberCallPermission(false, { model.calls.dial(match, video = false) }, denied)
+            val video = rememberCallPermission(true, { model.calls.dial(match, video = true) }, denied)
+            IconButton(voice) { Icon(Icons.Filled.Call, t.voiceCall) }
+            IconButton(video) { Icon(Icons.Filled.Videocam, t.videoCall) }
             SafetyMenu(model, match.profile, matchId)
         }
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (chat.messages.isEmpty()) {
                 Centered {
-                    if (chat.loaded) Message("Comece a conversa", "Que tal perguntar sobre algo do perfil de ${match.profile.name}?")
+                    if (chat.loaded) Message(t.startChatTitle, t.startChatText(match.profile.name))
                     else CircularProgressIndicator()
                 }
             }
@@ -113,20 +120,20 @@ fun ChatScreen(model: AppModel, matchId: String, close: () -> Unit) {
                     }
                 }
                 if (chat.hasOlder) item {
-                    TextButton({ model.loadOlder(matchId) }, Modifier.fillMaxWidth()) { Text("Ver mensagens anteriores") }
+                    TextButton({ model.loadOlder(matchId) }, Modifier.fillMaxWidth()) { Text(t.olderMessages) }
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
             OutlinedTextField(
                 draft, { draft = it.take(Rules.MAX_MESSAGE) }, Modifier.weight(1f),
-                placeholder = { Text("Mensagem") }, maxLines = 5, shape = RoundedCornerShape(24.dp),
+                placeholder = { Text(t.message) }, maxLines = 5, shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
             )
             FilledIconButton(
                 { model.sendMessage(matchId, draft) { draft = "" } },
                 Modifier.padding(bottom = 4.dp).size(48.dp), enabled = draft.isNotBlank() && !model.busy,
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Enviar") }
+            ) { Icon(Icons.AutoMirrored.Filled.Send, t.send) }
         }
     }
 }

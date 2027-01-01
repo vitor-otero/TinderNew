@@ -1,6 +1,7 @@
 package app.pertinho.server
 
 import app.pertinho.core.Gender
+import app.pertinho.core.Goal
 import java.awt.Color
 import java.awt.GradientPaint
 import java.awt.RenderingHints
@@ -13,16 +14,16 @@ class Demo(private val db: Database, private val photos: PhotoStore) {
     private class Person(val name: String, val age: Int, val gender: Gender, val city: String, val bio: String, vararg val interests: String)
 
     private val people = listOf(
-        Person("Marina", 27, Gender.WOMAN, "São Paulo", "Fotógrafa de fim de semana, sempre atrás da melhor luz.", "Fotografia", "Café", "Viagens"),
-        Person("Bruna", 31, Gender.WOMAN, "Curitiba", "Trilha de manhã, vinho à noite.", "Trilhas", "Vinho", "Cinema"),
-        Person("Letícia", 24, Gender.WOMAN, "Recife", "Me ensina a surfar que eu te ensino a dançar.", "Praia", "Dança", "Música"),
-        Person("Camila", 35, Gender.WOMAN, "Belo Horizonte", "Pão de queijo é assunto sério.", "Culinária", "Livros", "Cachorros"),
-        Person("Rafael", 29, Gender.MAN, "São Paulo", "Programador que cozinha melhor do que programa.", "Culinária", "Games", "Café"),
-        Person("Thiago", 33, Gender.MAN, "Florianópolis", "Troco o escritório pelo mar quando dá.", "Surfe", "Praia", "Viagens"),
-        Person("Lucas", 26, Gender.MAN, "Porto Alegre", "Toco violão e aceito pedidos.", "Música", "Cinema", "Churrasco"),
-        Person("André", 38, Gender.MAN, "Rio de Janeiro", "Pai de dois gatos.", "Gatos", "Livros", "Corrida"),
-        Person("Alex", 28, Gender.NON_BINARY, "São Paulo", "Museu, feira de vinil e pastel.", "Arte", "Música", "Café"),
-        Person("Noah", 30, Gender.NON_BINARY, "Salvador", "Aprendendo cerâmica, quebrando quase tudo.", "Arte", "Praia", "Plantas"),
+        Person("Marina", 27, Gender.WOMAN, "São Paulo", "Fotógrafa de fim de semana, sempre atrás da melhor luz.", "photography", "coffee", "travel"),
+        Person("Bruna", 31, Gender.WOMAN, "Curitiba", "Trilha de manhã, vinho à noite.", "hiking", "wine", "cinema"),
+        Person("Letícia", 24, Gender.WOMAN, "Recife", "Me ensina a surfar que eu te ensino a dançar.", "beach", "dance", "music"),
+        Person("Camila", 35, Gender.WOMAN, "Belo Horizonte", "Pão de queijo é assunto sério.", "cooking", "books", "dogs"),
+        Person("Rafael", 29, Gender.MAN, "São Paulo", "Programador que cozinha melhor do que programa.", "cooking", "games", "coffee"),
+        Person("Thiago", 33, Gender.MAN, "Florianópolis", "Troco o escritório pelo mar quando dá.", "surfing", "beach", "travel"),
+        Person("Lucas", 26, Gender.MAN, "Porto Alegre", "Toco violão e aceito pedidos.", "music", "cinema", "barbecue"),
+        Person("André", 38, Gender.MAN, "Rio de Janeiro", "Pai de dois gatos.", "cats", "books", "running"),
+        Person("Alex", 28, Gender.NON_BINARY, "São Paulo", "Museu, feira de vinil e pastel.", "art", "music", "coffee"),
+        Person("Noah", 30, Gender.NON_BINARY, "Salvador", "Aprendendo cerâmica, quebrando quase tudo.", "art", "beach", "plants"),
     )
 
     suspend fun seed() {
@@ -31,10 +32,10 @@ class Demo(private val db: Database, private val photos: PhotoStore) {
                 val id = UUID.randomUUID()
                 // Hash inválido de propósito: ninguém consegue entrar nessas contas.
                 val created = exec(
-                    """INSERT INTO users (id, email, password_hash, name, birth_date, gender, interested_in, bio, city, interests)
-                       VALUES (?, ?, '!', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING""",
+                    """INSERT INTO users (id, email, password_hash, name, birth_date, gender, interested_in, goal, bio, city, interests)
+                       VALUES (?, ?, '!', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING""",
                     id, "demo$i$DOMAIN", p.name, LocalDate.now().minusYears(p.age.toLong()).minusDays(30), p.gender.name,
-                    Gender.entries.map { it.name }, p.bio, p.city, p.interests.toList(),
+                    Gender.entries.map { it.name }, Goal.entries[i % Goal.entries.size].name, p.bio, p.city, p.interests.toList(),
                 )
                 if (created == 1) {
                     exec("INSERT INTO photos VALUES (?, ?, 1)", photos.write(portrait(i)), id)

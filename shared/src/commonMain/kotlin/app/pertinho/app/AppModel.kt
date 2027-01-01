@@ -29,6 +29,7 @@ class SearchState {
     var text by mutableStateOf("")
     var ages by mutableStateOf(Rules.MIN_AGE..Rules.MAX_AGE)
     var maxKm by mutableStateOf(Rules.MAX_DISTANCE_KM)
+    var goal by mutableStateOf<Goal?>(null)
     var loading by mutableStateOf(false)
     var searched by mutableStateOf(false)
     var hasMore by mutableStateOf(false)
@@ -41,7 +42,14 @@ class ChatState {
     var hasOlder by mutableStateOf(false)
 }
 
-class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
+class AppModel(val api: Api, private val settings: Settings, newCallEngine: () -> CallEngine) : ViewModel() {
+    /** Idioma escolhido no app; nulo segue o do celular. */
+    var language by mutableStateOf(Language.entries.find { it.code == settings.getStringOrNull(LANGUAGE) })
+        private set
+    val strings: Strings get() = (language ?: Language.ofDevice()).strings
+
+    val calls = Calls(api, viewModelScope, newCallEngine, { strings }, ::notify)
+
     var phase by mutableStateOf(Phase.LOADING)
         private set
     var busy by mutableStateOf(false)
@@ -98,7 +106,7 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     fun register(r: RegisterRequest) = action {
         signedIn(api.register(r))
         tab = Tab.PROFILE
-        notices.send("Conta criada! Adicione uma foto e conte um pouco sobre você.")
+        notices.send(strings.accountCreated)
     }
 
     fun logout() = action {
@@ -113,7 +121,7 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     fun deleteAccount(password: String) = action {
         api.deleteAccount(password)
         leave()
-        notices.send("Sua conta foi apagada.")
+        notices.send(strings.accountDeleted)
     }
 
     private fun signedIn(auth: AuthResponse) {
@@ -135,6 +143,7 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     }
 
     private fun leave() {
+        calls.drop()
         live?.cancel()
         searchJob?.cancel()
         settings.remove(TOKEN)
@@ -152,14 +161,14 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
         me = api.update(r)
         search.ages = r.minAge..r.maxAge
         search.maxKm = r.maxDistanceKm
-        notices.send("Perfil salvo.")
+        notices.send(strings.profileSaved)
         reloadDeck()
     }
 
     fun saveLocation(lat: Double, lon: Double) = action {
         api.setLocation(lat, lon)
         me = api.me()
-        notices.send("Localização atualizada.")
+        notices.send(strings.locationUpdated)
         reloadDeck()
     }
 
@@ -225,7 +234,10 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
         searchJob?.cancel()
         s.loading = true
         searchJob = task(onEnd = { s.loading = false }) {
-            val page = api.search(s.text, s.ages.first, s.ages.last, s.maxKm, if (more) s.results.size else 0)
+            // "música" também encontra quem marcou "music" usando o app em outro idioma.
+            val word = s.text.trim()
+            val interests = if (word.length < 2) emptyList() else Interests.keys.filter { strings.interest(it).contains(word, ignoreCase = true) }
+            val page = api.search(word, interests, s.goal, s.ages.first, s.ages.last, s.maxKm, if (more) s.results.size else 0)
             if (!more) s.results.clear()
             val known = s.results.mapTo(mutableSetOf()) { it.id }
             s.results += page.filter { it.id !in known }
@@ -296,13 +308,13 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     fun block(profile: PublicProfile) = action {
         api.block(profile.id)
         forget(profile.id)
-        notices.send("${profile.name} não vai mais aparecer para você.")
+        notices.send(strings.blocked(profile.name))
     }
 
     fun report(profile: PublicProfile, reason: ReportReason) = action {
         api.report(profile.id, reason)
         forget(profile.id)
-        notices.send("Denúncia enviada. Essa pessoa também foi bloqueada.")
+        notices.send(strings.reported)
     }
 
     private fun forget(userId: String) {
@@ -314,6 +326,7 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     }
 
     private fun removeMatch(id: String) {
+        calls.drop(id)
         overlays.removeAll { it is Overlay.Chat && it.matchId == id }
         matches.removeAll { it.id == id }
         chats.remove(id)
@@ -362,6 +375,11 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     private suspend fun handle(event: LiveEvent) {
         event.newMatch?.let(::celebrate)
         event.matchRemoved?.let(::removeMatch)
+        event.call?.let { call ->
+            val myId = me?.id ?: return@let
+            if (matches.none { it.id == call.matchId }) matches.replaceWith(api.matches())
+            calls.receive(call, matches.find { it.id == call.matchId }, myId)
+        }
         event.message?.let {
             received(it)
             if (it.senderId != me?.id && openChatId() == it.matchId) {
@@ -375,6 +393,13 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
     }
 
     private fun openChatId() = (overlays.lastOrNull() as? Overlay.Chat)?.matchId
+
+    fun choose(language: Language?) {
+        this.language = language
+        if (language == null) settings.remove(LANGUAGE) else settings.putString(LANGUAGE, language.code)
+    }
+
+    override fun onCleared() = calls.drop()
 
     fun notify(text: String) {
         notices.trySend(text)
@@ -393,14 +418,14 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
         } catch (_: SessionExpired) {
             if (phase == Phase.READY) {
                 leave()
-                notices.send("Entre de novo na sua conta.")
+                notices.send(strings.problem(Problem.SIGNED_OUT))
             }
         } catch (e: ApiFailure) {
-            notices.send(e.message)
+            notices.send(e.text(strings))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            notices.send("Algo deu errado. Tente de novo.")
+            notices.send(strings.problem(Problem.UNKNOWN))
         } finally {
             onEnd()
         }
@@ -408,6 +433,7 @@ class AppModel(val api: Api, private val settings: Settings) : ViewModel() {
 
     private companion object {
         const val TOKEN = "token"
+        const val LANGUAGE = "language"
         const val SEARCH_PAGE = 30
         const val CHAT_PAGE = 50
     }

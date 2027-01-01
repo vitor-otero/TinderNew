@@ -1,10 +1,10 @@
 package app.pertinho.server
 
+import app.pertinho.core.Problem
 import io.ktor.http.HttpStatusCode
 
-/** Erro com mensagem que pode ser mostrada à pessoa no app. */
-class ApiException(val status: HttpStatusCode, override val message: String) : Exception(message)
+class ApiException(val status: HttpStatusCode, val problem: Problem) : Exception(problem.name)
 
-fun badRequest(message: String): Nothing = throw ApiException(HttpStatusCode.BadRequest, message)
-fun notFound(message: String = "Não encontrado."): Nothing = throw ApiException(HttpStatusCode.NotFound, message)
-fun conflict(message: String): Nothing = throw ApiException(HttpStatusCode.Conflict, message)
+fun badRequest(problem: Problem): Nothing = throw ApiException(HttpStatusCode.BadRequest, problem)
+fun notFound(problem: Problem = Problem.NOT_FOUND): Nothing = throw ApiException(HttpStatusCode.NotFound, problem)
+fun conflict(problem: Problem): Nothing = throw ApiException(HttpStatusCode.Conflict, problem)

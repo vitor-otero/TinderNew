@@ -18,12 +18,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.pertinho.core.Match
 import com.russhwolf.settings.Settings
 
 @Composable
-fun PertinhoApp(serverUrl: String, settings: Settings) {
-    val model = viewModel { AppModel(Api(serverUrl), settings) }
-    PertinhoTheme { Root(model) }
+fun PertinhoApp(serverUrl: String, settings: Settings, newCallEngine: () -> CallEngine) {
+    val model = viewModel { AppModel(Api(serverUrl), settings, newCallEngine) }
+    PertinhoTheme { CompositionLocalProvider(LocalStrings provides model.strings) { Root(model) } }
 }
 
 @Composable
@@ -36,8 +37,8 @@ private fun Root(model: AppModel) {
             when (model.phase) {
                 Phase.LOADING -> Centered { CircularProgressIndicator() }
                 Phase.OFFLINE -> Centered {
-                    Message("Não conseguimos falar com o servidor", "Confira sua internet e tente de novo.")
-                    Button(onClick = model::start) { Text("Tentar de novo") }
+                    Message(t.offlineTitle, t.offlineText)
+                    Button(onClick = model::start) { Text(t.tryAgain) }
                 }
                 Phase.LOGGED_OUT -> AuthScreen(model)
                 Phase.READY -> Home(model)
@@ -47,14 +48,14 @@ private fun Root(model: AppModel) {
     }
 }
 
-private class TabItem(val tab: Tab, val label: String, val icon: ImageVector)
+private class TabItem(val tab: Tab, val label: (Strings) -> String, val icon: ImageVector)
 
 private val tabs = listOf(
-    TabItem(Tab.DISCOVER, "Descobrir", Icons.Filled.Style),
-    TabItem(Tab.SEARCH, "Buscar", Icons.Filled.Search),
-    TabItem(Tab.LIKES, "Curtidas", Icons.Filled.Favorite),
-    TabItem(Tab.MATCHES, "Conversas", Icons.Filled.Forum),
-    TabItem(Tab.PROFILE, "Perfil", Icons.Filled.Person),
+    TabItem(Tab.DISCOVER, Strings::tabDiscover, Icons.Filled.Style),
+    TabItem(Tab.SEARCH, Strings::tabSearch, Icons.Filled.Search),
+    TabItem(Tab.LIKES, Strings::tabLikes, Icons.Filled.Favorite),
+    TabItem(Tab.MATCHES, Strings::tabMatches, Icons.Filled.Forum),
+    TabItem(Tab.PROFILE, Strings::tabProfile, Icons.Filled.Person),
 )
 
 @Composable
@@ -78,7 +79,7 @@ private fun Home(model: AppModel) {
                                 Icon(item.icon, null)
                             }
                         },
-                        label = { Text(item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(item.label(t), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
             }
@@ -107,21 +108,23 @@ private fun Home(model: AppModel) {
     }
 
     model.newMatch?.let { match -> MatchDialog(model, match) }
+
+    model.calls.current?.let { call -> key(call.id) { Surface(Modifier.fillMaxSize()) { CallScreen(model, call) } } }
 }
 
 @Composable
-private fun MatchDialog(model: AppModel, match: app.pertinho.core.Match) {
+private fun MatchDialog(model: AppModel, match: Match) {
     Dialog(onDismissRequest = { model.newMatch = null }) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 ProfilePhoto(model, match.profile, Modifier.size(140.dp), round = true)
-                Text("Vocês se curtiram!", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(t.matchTitle, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Text(
-                    "${match.profile.name} também quer conhecer você.",
+                    t.matchText(match.profile.name),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
-                Button(onClick = { model.openChat(match.id) }, Modifier.fillMaxWidth()) { Text("Mandar mensagem") }
-                TextButton(onClick = { model.newMatch = null }) { Text("Agora não") }
+                Button(onClick = { model.openChat(match.id) }, Modifier.fillMaxWidth()) { Text(t.writeMessage) }
+                TextButton(onClick = { model.newMatch = null }) { Text(t.notNow) }
             }
         }
     }

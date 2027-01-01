@@ -22,15 +22,15 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
     suspend fun register(r: RegisterRequest): AuthResponse {
         val email = r.email.trim().lowercase()
         (Rules.emailError(email) ?: Rules.passwordError(r.password) ?: Rules.nameError(r.name))?.let(::badRequest)
-        if (r.interestedIn.isEmpty()) badRequest("Escolha quem você quer conhecer.")
+        if (r.interestedIn.isEmpty()) badRequest(Problem.INTERESTED_IN_REQUIRED)
         val birth = try {
             LocalDate.parse(r.birthDate)
         } catch (_: DateTimeParseException) {
-            badRequest("Data de nascimento inválida.")
+            badRequest(Problem.BIRTH_DATE_INVALID)
         }
         val age = Period.between(birth, LocalDate.now()).years
-        if (age < Rules.MIN_AGE) badRequest("É preciso ter ${Rules.MIN_AGE} anos ou mais.")
-        if (age > 120) badRequest("Data de nascimento inválida.")
+        if (age < Rules.MIN_AGE) badRequest(Problem.UNDERAGE)
+        if (age > 120) badRequest(Problem.BIRTH_DATE_INVALID)
 
         val passwordHash = withContext(Dispatchers.Default) { hash(r.password) }
         val id = UUID.randomUUID()
@@ -40,7 +40,7 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
                    VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING""",
                 id, email, passwordHash, r.name.trim(), birth, r.gender.name, r.interestedIn.map { it.name },
             )
-            if (created == 0) conflict("Já existe uma conta com esse e-mail.")
+            if (created == 0) conflict(Problem.EMAIL_TAKEN)
             AuthResponse(newSession(id), loadMe(id))
         }
     }
@@ -53,7 +53,7 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
         }
         // Compara sempre, para o tempo de resposta não revelar se o e-mail existe.
         val ok = verify(r.password, found?.second ?: decoyHash)
-        if (found == null || !ok) throw ApiException(HttpStatusCode.Unauthorized, "E-mail ou senha incorretos.")
+        if (found == null || !ok) throw ApiException(HttpStatusCode.Unauthorized, Problem.WRONG_CREDENTIALS)
         return db.tx {
             exec("DELETE FROM sessions WHERE user_id = ? AND expires_at < now()", found.first)
             AuthResponse(newSession(found.first), loadMe(found.first))
@@ -83,9 +83,10 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
         Rules.profileError(clean)?.let(::badRequest)
         return db.tx {
             exec(
-                """UPDATE users SET name = ?, gender = ?, interested_in = ?, bio = ?, city = ?, interests = ?,
+                """UPDATE users SET name = ?, gender = ?, interested_in = ?, goal = ?, bio = ?, city = ?, interests = ?,
                    min_age = ?, max_age = ?, max_distance_km = ?, visible = ? WHERE id = ?""",
-                clean.name, clean.gender.name, clean.interestedIn.map { it.name }, clean.bio, clean.city,
+                clean.name, clean.gender.name, clean.interestedIn.map { it.name },
+                clean.goal?.name, clean.bio, clean.city,
                 clean.interests, clean.minAge, clean.maxAge, clean.maxDistanceKm, clean.visible, id,
             )
             loadMe(id)
@@ -93,7 +94,7 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
     }
 
     suspend fun setLocation(id: UUID, r: LocationRequest) {
-        if (r.latitude !in -90.0..90.0 || r.longitude !in -180.0..180.0) badRequest("Localização inválida.")
+        if (r.latitude !in -90.0..90.0 || r.longitude !in -180.0..180.0) badRequest(Problem.LOCATION_INVALID)
         db.tx {
             exec("UPDATE users SET latitude = ?, longitude = ? WHERE id = ?", coarse(r.latitude), coarse(r.longitude), id)
         }
@@ -105,7 +106,7 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
             return db.tx {
                 query("SELECT id FROM users WHERE id = ? FOR UPDATE", id) { }
                 val count = query("SELECT count(*) FROM photos WHERE user_id = ?", id) { it.getInt(1) }.first()
-                if (count >= Rules.MAX_PHOTOS) conflict("Você já tem ${Rules.MAX_PHOTOS} fotos.")
+                if (count >= Rules.MAX_PHOTOS) conflict(Problem.TOO_MANY_PHOTOS)
                 exec(
                     """INSERT INTO photos (id, user_id, position)
                        SELECT ?, ?, coalesce(max(position), 0) + 1 FROM photos WHERE user_id = ?""",
@@ -125,13 +126,13 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
                WHERE id = ? AND user_id = ?""",
             id, photoId, id,
         )
-        if (changed == 0) notFound("Foto não encontrada.")
+        if (changed == 0) notFound()
         loadMe(id)
     }
 
     suspend fun deletePhoto(id: UUID, photoId: UUID): MyProfile {
         val profile = db.tx {
-            if (exec("DELETE FROM photos WHERE id = ? AND user_id = ?", photoId, id) == 0) notFound("Foto não encontrada.")
+            if (exec("DELETE FROM photos WHERE id = ? AND user_id = ?", photoId, id) == 0) notFound()
             loadMe(id)
         }
         photos.delete(photoId)
@@ -140,7 +141,7 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
 
     suspend fun delete(id: UUID, password: String) {
         val hash = db.tx { query("SELECT password_hash FROM users WHERE id = ?", id) { it.getString(1) }.first() }
-        if (!verify(password, hash)) throw ApiException(HttpStatusCode.Forbidden, "Senha incorreta.")
+        if (!verify(password, hash)) throw ApiException(HttpStatusCode.Forbidden, Problem.WRONG_PASSWORD)
         val files = db.tx {
             val ids = query("SELECT id FROM photos WHERE user_id = ?", id) { it.getObject(1, UUID::class.java) }
             exec("DELETE FROM users WHERE id = ?", id)
@@ -166,6 +167,7 @@ class Accounts(private val db: Database, private val photos: PhotoStore) {
             age = it.getInt("age"),
             gender = Gender.valueOf(it.getString("gender")),
             interestedIn = it.strings("interested_in").map(Gender::valueOf).toSet(),
+            goal = it.getString("goal")?.let(Goal::valueOf),
             bio = it.getString("bio"),
             city = it.getString("city"),
             interests = it.strings("interests"),

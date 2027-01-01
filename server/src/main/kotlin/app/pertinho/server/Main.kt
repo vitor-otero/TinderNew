@@ -38,13 +38,16 @@ fun main() {
     val photos = PhotoStore(File(env("UPLOAD_DIR", "uploads")))
     val demo = if (env("SEED_DEMO", "false").toBoolean()) Demo(db, photos).also { runBlocking { it.seed() } } else null
 
-    embeddedServer(CIO, port = env("PORT", "8080").toInt(), host = "0.0.0.0") { pertinho(db, photos, demo) }
+    val turn = System.getenv("TURN_SECRET")?.takeIf { it.isNotBlank() }
+        ?.let { Turn(it, env("TURN_HOST", ""), env("TURN_PORT", "3478").toInt()) }
+
+    embeddedServer(CIO, port = env("PORT", "8080").toInt(), host = "0.0.0.0") { pertinho(db, photos, demo, turn) }
         .start(wait = true)
 }
 
 private val AuthLimit = RateLimitName("auth")
 
-fun Application.pertinho(db: Database, photos: PhotoStore, demo: Demo? = null, authPerMinute: Int = 30) {
+fun Application.pertinho(db: Database, photos: PhotoStore, demo: Demo? = null, turn: Turn? = null, authPerMinute: Int = 30) {
     val accounts = Accounts(db, photos)
     val dating = Dating(db)
     val hub = LiveHub()
@@ -65,19 +68,19 @@ fun Application.pertinho(db: Database, photos: PhotoStore, demo: Demo? = null, a
         }
     }
     install(StatusPages) {
-        exception<ApiException> { call, e -> call.respond(e.status, ApiError(e.message)) }
+        exception<ApiException> { call, e -> call.respond(e.status, ApiError(e.problem)) }
         exception<BadRequestException> { call, _ ->
-            call.respond(HttpStatusCode.BadRequest, ApiError("Pedido inválido."))
+            call.respond(HttpStatusCode.BadRequest, ApiError(Problem.INVALID_REQUEST))
         }
         exception<Throwable> { call, e ->
             call.application.environment.log.error("Erro em ${call.request.path()}", e)
-            call.respond(HttpStatusCode.InternalServerError, ApiError("Algo deu errado. Tente de novo."))
+            call.respond(HttpStatusCode.InternalServerError, ApiError(Problem.UNKNOWN))
         }
         status(HttpStatusCode.TooManyRequests) { call, status ->
-            call.respond(status, ApiError("Muitas tentativas. Espere um minuto."))
+            call.respond(status, ApiError(Problem.TOO_MANY_ATTEMPTS))
         }
         status(HttpStatusCode.Unauthorized) { call, status ->
-            call.respond(status, ApiError("Entre de novo na sua conta."))
+            call.respond(status, ApiError(Problem.SIGNED_OUT))
         }
     }
     install(Authentication) {
@@ -123,7 +126,7 @@ fun Application.pertinho(db: Database, photos: PhotoStore, demo: Demo? = null, a
                 post("/photos") {
                     val bytes = call.receiveChannel().readRemaining(Rules.MAX_PHOTO_BYTES + 1L).readByteArray()
                     if (bytes.size > Rules.MAX_PHOTO_BYTES) {
-                        throw ApiException(HttpStatusCode.PayloadTooLarge, "A foto pode ter até 8 MB.")
+                        throw ApiException(HttpStatusCode.PayloadTooLarge, Problem.PHOTO_TOO_LARGE)
                     }
                     call.respond(HttpStatusCode.Created, accounts.addPhoto(call.me, bytes))
                 }
@@ -139,6 +142,8 @@ fun Application.pertinho(db: Database, photos: PhotoStore, demo: Demo? = null, a
                         call.me,
                         SearchFilters(
                             text = q["q"].orEmpty().take(100),
+                            interests = q.getAll("interest").orEmpty().take(Interests.keys.size),
+                            goal = q["goal"]?.let { name -> Goal.entries.find { it.name == name } },
                             minAge = q["minAge"]?.toIntOrNull(),
                             maxAge = q["maxAge"]?.toIntOrNull(),
                             maxDistanceKm = q["maxDistanceKm"]?.toIntOrNull(),
@@ -177,10 +182,27 @@ fun Application.pertinho(db: Database, photos: PhotoStore, demo: Demo? = null, a
                     hub.send(call.me, LiveEvent(message = message))
                     call.respond(HttpStatusCode.Created, message)
                 }
+                post("/{id}/call") {
+                    val id = uuid(call.parameters["id"])
+                    val signal = call.receive<CallSignal>()
+                    val other = dating.partner(call.me, id)
+                    if (signal.callId.length > 64 || (signal.sdp?.length ?: 0) > 50_000) badRequest(Problem.INVALID_REQUEST)
+                    if (signal.step == CallStep.INVITE && !hub.isOnline(other)) conflict(Problem.NOT_ONLINE)
+                    val event = LiveEvent(call = CallEvent(id.toString(), call.me.toString(), signal))
+                    hub.send(other, event)
+                    // Se a pessoa atendeu em um aparelho, os outros param de tocar.
+                    if (signal.step == CallStep.ACCEPT || signal.step == CallStep.DECLINE) hub.send(call.me, event)
+                    call.respond(HttpStatusCode.NoContent)
+                }
                 post("/{id}/read") {
                     dating.markRead(call.me, uuid(call.parameters["id"]))
                     call.respond(HttpStatusCode.NoContent)
                 }
+            }
+
+            get("/calls/config") {
+                val server = turn ?: throw ApiException(HttpStatusCode.ServiceUnavailable, Problem.CALLS_UNAVAILABLE)
+                call.respond(server.credentialsFor(call.me, call.request.host()))
             }
 
             route("/users/{id}") {
