@@ -119,9 +119,9 @@ class Api(serverUrl: String) {
         setBody(body)
     }
 
-    private suspend fun send(build: HttpRequestBuilder.() -> Unit): HttpResponse {
+    private suspend fun send(configure: HttpRequestBuilder.() -> Unit): HttpResponse {
         val response = try {
-            http.request { build(); token?.let(::bearerAuth) }
+            http.request { configure(); token?.let(::bearerAuth) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

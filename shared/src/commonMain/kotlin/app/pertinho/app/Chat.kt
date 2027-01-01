@@ -95,7 +95,7 @@ fun ChatScreen(model: AppModel, matchId: String, close: () -> Unit) {
             }
             LazyColumn(
                 Modifier.fillMaxSize(), list, reverseLayout = true,
-                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
             ) {
                 items(chat.messages.asReversed(), key = { it.id }) { message ->
                     val mine = message.senderId == model.me?.id
