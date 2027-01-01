@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pertinho
+      POSTGRES_USER: pertinho
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copie .env.example para .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pertinho"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  server:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/pertinho
+      DB_USER: pertinho
+      DB_PASSWORD: ${DB_PASSWORD:?Copie .env.example para .env}
+      SEED_DEMO: ${SEED_DEMO:-false}
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - photos:/data/photos
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db:
+  photos:

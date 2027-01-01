@@ -139,7 +139,7 @@ class ApiTest {
 
         assertEquals(listOf("Beto", "Gil"), ana.discover())
         assertEquals(listOf("Beto", "Edu", "Gil"), ana.search("maxDistanceKm=400"))
-        assertEquals(listOf("Gil", "Jo"), ana.search("maxAge=70&maxDistanceKm=1").filter { it != "Beto" })
+        assertEquals(setOf("Gil", "Jo"), ana.search("maxAge=70&maxDistanceKm=1").toSet() - "Beto")
         val raw = ana.get("/discover").bodyAsText()
         for (secret in listOf("latitude", "email", "birthDate", "exemplo.com")) assertFalse(secret in raw, secret)
     }

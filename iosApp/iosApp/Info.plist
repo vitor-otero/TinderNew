@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>ServerURL</key>
+	<string>$(SERVER_URL)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Usado em desenvolvimento para falar com o servidor no seu computador.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Sua posição aproximada serve para mostrar pessoas perto de você. Os outros veem só a distância.</string>
+</dict>
+</plist>

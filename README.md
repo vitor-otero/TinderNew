@@ -1,0 +1,75 @@
+# Pertinho
+
+App de encontros gratuito para Android e iOS, com backend próprio. Tudo em Kotlin Multiplatform:
+as telas e a lógica do app são as mesmas nos dois sistemas, e as regras de validação são compartilhadas com o servidor.
+
+"Pertinho" é um nome provisório.
+
+| Pasta | O que é |
+| --- | --- |
+| `core` | Modelos e regras usados pelo app e pelo backend |
+| `shared` | O app: telas (Compose Multiplatform), estado e comunicação com o servidor |
+| `androidApp` | Entrada do Android |
+| `iosApp` | Projeto Xcode |
+| `server` | Backend em Ktor com Postgres |
+
+## O que já faz
+
+- Conta com e-mail e senha, só para maiores de 18 anos; sair e apagar a conta
+- Perfil com até 6 fotos, bio, cidade, interesses e preferências de idade, gênero e distância
+- Descobrir pessoas arrastando os cartões: curtir, passar, desfazer e trocar de foto
+- Busca por nome, cidade, bio ou interesse, com filtros
+- Ver quem curtiu você, sem pagar
+- Match e chat em tempo real
+- Desfazer match, bloquear e denunciar
+
+## Rodar o backend
+
+Precisa só do Docker.
+
+```sh
+cp .env.example .env
+docker compose up --build -d
+curl http://localhost:8080/health   # responde "ok"
+```
+
+Com `SEED_DEMO=true` no `.env`, o servidor cria 10 perfis fictícios, e alguns deles já curtem quem se cadastra.
+Os dados ficam em volumes do Docker. `docker compose down` mantém tudo; `docker compose down -v` apaga.
+
+## Rodar no Android
+
+Abra a pasta no Android Studio e rode `androidApp` em um emulador com Android 9 ou mais novo.
+Pela linha de comando: `./gradlew :androidApp:installDebug`.
+
+O emulador já encontra o backend no seu computador. Em um celular físico, na mesma rede Wi-Fi, informe o IP do computador:
+
+```sh
+./gradlew :androidApp:installDebug -Ppertinho.serverUrl=http://192.168.0.10:8080
+```
+
+## Rodar no iOS
+
+Precisa de um Mac com Xcode 16 ou mais novo e JDK 17 ou mais novo. Abra `iosApp/iosApp.xcodeproj` e rode em um simulador.
+Para um iPhone físico, preencha `TEAM_ID` e troque `localhost` pelo IP do Mac em `iosApp/Configuration/Config.xcconfig`.
+
+## Testes
+
+Os testes do backend usam um Postgres de verdade e **apagam o banco indicado**, então rode um só para eles:
+
+```sh
+docker run -d --rm --name pertinho-testes -e POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:17-alpine
+./gradlew :core:jvmTest :server:test
+```
+
+Use `TEST_DB_URL` para apontar para outro endereço.
+
+## Antes de publicar
+
+- Coloque o backend atrás de HTTPS. A versão final do Android recusa HTTP.
+  Atrás de um proxy, o limite de tentativas de login passa a contar todos como um só endereço;
+  instale o plugin `XForwardedHeaders` do Ktor para ele enxergar o IP de cada pessoa.
+- Troque a senha do banco e use `SEED_DEMO=false`.
+- As denúncias ficam na tabela `reports`. As lojas exigem que alguém as analise, e ainda não há um painel para isso.
+- Não há confirmação de e-mail, recuperação de senha nem notificações push.
+- Escreva a política de privacidade e os termos de uso (LGPD).
+- As conexões de chat ficam na memória, então rode uma única instância do servidor.

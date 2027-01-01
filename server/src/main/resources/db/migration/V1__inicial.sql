@@ -82,7 +82,8 @@ CREATE TABLE reports (
 
 -- Distância aproximada em km (haversine). NULL quando falta a localização de alguém.
 CREATE FUNCTION distance_km(lat1 float8, lon1 float8, lat2 float8, lon2 float8) RETURNS float8
-LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+-- STRICT: least() ignora NULL, e sem isso quem não tem localização ficaria do outro lado do mundo.
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     SELECT 2 * 6371 * asin(least(1, sqrt(
         power(sin(radians(lat2 - lat1) / 2), 2) +
         cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lon2 - lon1) / 2), 2))))

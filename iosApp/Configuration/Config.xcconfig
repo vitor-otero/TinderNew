@@ -1,0 +1,7 @@
+// Preencha TEAM_ID com o time da sua conta Apple para instalar em um iPhone físico.
+TEAM_ID=
+BUNDLE_ID=app.pertinho
+
+// Endereço do backend. O "$()" evita que as duas barras virem comentário.
+// No iPhone físico, troque localhost pelo IP do Mac na rede, por exemplo 192.168.0.10.
+SERVER_URL=http:/$()/localhost:8080
